@@ -1,20 +1,25 @@
-const { STATUS_CODES } = require('http')
+require('dotenv').config()
 
 const prefix = "$"
 
 const Discord = require('discord.js'),
     client = new Discord.Client({
         fetchAllMembers: true,
-        partials: ['MESSAGE','REACTION']
+        partials: ['MESSAGE','REACTION'],
+        // Le bot ne peut pas mentionner @everyone, @here ou un rôle, même en recopiant un texte
+        allowedMentions: { parse: ['users'] }
     }),
     config = require('./config.json'),
-    fs = require('fs')
-    humanizeDuration = require('humanize-duration'),
-    cooldown = new Set()
- 
-client.login(config.token)
+    fs = require('fs'),
+    db = require('./lib/db'),
+    sanctions = require('./lib/sanctions')
+
+// Une erreur (permission manquante, salon supprimé...) ne doit pas arrêter le bot
+process.on('unhandledRejection', err => console.error('Erreur non gérée :', err))
+client.on('error', err => console.error('Erreur Discord :', err))
+
 client.commands = new Discord.Collection()
-client.db = require('./db.json')
+client.db = db.load()
  
 fs.readdir('./commands', (err, files) => {
     if (err) throw err
@@ -25,7 +30,8 @@ fs.readdir('./commands', (err, files) => {
     })
 })
 
-client.on('ready', () => {
+client.once('ready', () => {
+    sanctions.start(client)
     const statuses = [
         () => `arteam.fr`,
         () => `RECRUTEMENTS ------> ON`,
@@ -40,7 +46,7 @@ client.on('ready', () => {
 
 
  
-client.on('message', message => {
+client.on('message', async message => {
     if (message.type !== 'DEFAULT' || message.author.bot) return
  
     const args = message.content.trim().split(/ +/g)
@@ -49,15 +55,24 @@ client.on('message', message => {
     const command = client.commands.get(commandName.slice(config.prefix.length))
     if (!command) return
     if (command.guildOnly && !message.guild) return message.channel.send(`***Cette Commande N'est utilisable que dans des serveurs!***`)
-    command.run(message, args, client)
+    try {
+        await command.run(message, args, client)
+    } catch (err) {
+        console.error(`Erreur dans la commande ${command.name} :`, err)
+        message.channel.send('***Une erreur est survenue, la commande n\'a pas abouti.***').catch(console.error)
+    }
 })
 
 client.on('guildMemberAdd', member => {
-    member.guild.channels.cache.get(config.greeting.channel).send(`*** Bonjour ${member} Tu As Rejoint Le Serveur! Va Dans #846116720376807475 Pour Accéder Au Seveur!  [${member.guild.memberCount} In The Server] *** 🎉 `)
+    const channel = member.guild.channels.cache.get(config.greeting.channel)
+    if (!channel) return
+    channel.send(`*** Bonjour ${member} Tu As Rejoint Le Serveur! Va Dans #846116720376807475 Pour Accéder Au Seveur!  [${member.guild.memberCount} In The Server] *** 🎉 `)
 
 })
 client.on('guildMemberRemove', member => {
-    member.guild.channels.cache.get(config.greeting.channel).send(`*** ${member.user.tag} est un ptn de chien de la casse. (il/elle a quitté le serveur) ***`)
+    const channel = member.guild.channels.cache.get(config.greeting.channel)
+    if (!channel) return
+    channel.send(`*** ${member.user.tag} est un ptn de chien de la casse. (il/elle a quitté le serveur) ***`)
 })
 
 client.on('messageReactionAdd', (reaction, user) => {
@@ -66,7 +81,10 @@ client.on('messageReactionAdd', (reaction, user) => {
     if (!reactionRoleElem) return
     const prop = reaction.emoji.id ? 'id' : 'name'
     const emoji = reactionRoleElem.emojis.find(emoji => emoji[prop] === reaction.emoji[prop])
-    if (emoji) reaction.message.guild.member(user).roles.add(emoji.roles)
+    const member = reaction.message.guild.member(user)
+    if (emoji) {
+        if (member) member.roles.add(emoji.roles)
+    }
     else reaction.users.remove(user)
 })
  
@@ -76,7 +94,8 @@ client.on('messageReactionRemove', (reaction, user) => {
     if (!reactionRoleElem || !reactionRoleElem.removable) return
     const prop = reaction.emoji.id ? 'id' : 'name'
     const emoji = reactionRoleElem.emojis.find(emoji => emoji[prop] === reaction.emoji[prop])
-    if (emoji) reaction.message.guild.member(user).roles.remove(emoji.roles)
+    const member = reaction.message.guild.member(user)
+    if (emoji && member) member.roles.remove(emoji.roles)
 })
 
 client.on('channelCreate', channel => {
@@ -120,4 +139,9 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
         .addField('Fils De Viol Qui A Ghost Ping: ', oldMessage.author.username)
         oldMessage.channel.send(emebedGhostPing)
     }
+})
+
+client.login(process.env.DISCORD_TOKEN || config.token).catch(err => {
+    console.error('Connexion impossible, vérifie DISCORD_TOKEN dans le fichier .env :', err.message)
+    process.exit(1)
 })

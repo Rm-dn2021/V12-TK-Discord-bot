@@ -1,5 +1,7 @@
+const sanctions = require('../lib/sanctions')
+
 module.exports = {
-    run: async (message, args) => {
+    run: async (message, args, client) => {
         if (!message.member.hasPermission('MANAGE_MESSAGES')) return message.channel.send('*** Vous n\'avez pas la permission d\'utiliser cette commande. ***')
         const member = message.mentions.members.first()
         if (!member) return message.channel.send('*** Veuillez mentionner le membre à unmute. ***')
@@ -10,6 +12,7 @@ module.exports = {
         const muteRole = message.guild.roles.cache.find(role => role.name === 'Muted')
         if (!muteRole) return message.channel.send('*** Il n\'y a pas de muterole. ***')
         await member.roles.remove(muteRole)
+        sanctions.cancel(client, { type: 'mute', guild: message.guild.id, user: member.id })
         message.channel.send(`*** ${member} a été unmute !*** `)
     },
     name: 'unmute',
