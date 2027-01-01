@@ -1,15 +1,15 @@
-const parseDuration = require('parse-duration'),
+const sanctions = require('../lib/sanctions'),
     humanizeDuration = require('humanize-duration')
  
 module.exports = {
-    run: async (message, args) => {
+    run: async (message, args, client) => {
         if (!message.member.hasPermission('MANAGE_MESSAGES')) return message.channel.send('Vous n\'avez pas la permission d\'utiliser cette commande.')
         const member = message.mentions.members.first()
         if (!member) return message.channel.send('Veuillez mentionner le membre à mute.')
         if (member.id === message.guild.ownerID) return message.channel.send('Vous ne pouvez mute le propriétaire du serveur.')
         if (message.member.roles.highest.comparePositionTo(member.roles.highest) < 1 && message.author.id !== message.guild.ownerID) return message.channel.send('Vous ne pouvez pas mute ce membre.')
         if (!member.manageable) return message.channel.send('Le bot ne peut pas mute ce membre.')
-        const duration = parseDuration(args[1])
+        const duration = sanctions.parse(args[1])
         if (!duration) return message.channel.send('Veuillez indiquer une durée valide.')
         const reason = args.slice(2).join(' ') || 'Aucune raison fournie.'
         let muteRole = message.guild.roles.cache.find(role => role.name === 'Muted')
@@ -27,12 +27,15 @@ module.exports = {
             }))
         }
         await member.roles.add(muteRole)
+        sanctions.add(client, {
+            type: 'mute',
+            guild: message.guild.id,
+            user: member.id,
+            role: muteRole.id,
+            channel: message.channel.id,
+            expires: Date.now() + duration
+        })
         message.channel.send(`${member} a été mute pendant ${humanizeDuration(duration, {language: 'fr'})} !`)
-        setTimeout(() => {
-            if (member.deleted || !member.manageable) return
-            member.roles.remove(muteRole)
-            message.channel.send(`${member} a été unmute.`)
-        }, duration)
     },
     name: 'tempmute',
     guildOnly: true

@@ -1,4 +1,4 @@
-const fs = require('fs')
+const db = require('../lib/db')
  
 module.exports = {
     run: async (message, args, client) => {
@@ -15,7 +15,7 @@ module.exports = {
             date: Date.now(),
             mod: message.author.id
         })
-        fs.writeFileSync('./db.json', JSON.stringify(client.db))
+        db.save(client.db)
         message.channel.send(`***${member} a été warn pour ${reason} !***`)
     },
     name: 'warn',
